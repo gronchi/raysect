@@ -33,7 +33,7 @@ import numpy as np
 from libc.math cimport fabs
 cimport cython
 from raysect.core.math.cython.utility cimport find_index
-from raysect.core.math.cython.interpolation.linear cimport linear2d
+from raysect.core.math.cython.interpolation.linear cimport linear1d, linear2d
 from raysect.core.math.cython.interpolation.cubic cimport calc_coefficients_2d, evaluate_cubic_2d
 
 
@@ -42,6 +42,24 @@ FACTORIAL[0] = 1.
 FACTORIAL[1] = 1.
 FACTORIAL[2] = 2.
 FACTORIAL[3] = 6.
+
+
+@cython.cdivision(True)
+cdef inline int _find_index_ptr(const double *x, int top_index, double v) noexcept nogil:
+    cdef int bottom_index, bisection_index
+    if v < x[0]:
+        return -1
+    if v >= x[top_index]:
+        return top_index
+    bottom_index = 0
+    bisection_index = top_index >> 1
+    while (top_index - bottom_index) != 1:
+        if v >= x[bisection_index]:
+            bottom_index = bisection_index
+        else:
+            top_index = bisection_index
+        bisection_index = (top_index + bottom_index) >> 1
+    return bottom_index
 
 
 @cython.cdivision(True)
@@ -281,17 +299,23 @@ cdef class Interpolator2DArray(Function2D):
         :return: the interpolated value at point x, y.
         """
 
-        # Find index assuming the grid is the same in x and y
-        cdef int index_x = find_index(self._x_mv, px)
-        cdef int index_y = find_index(self._y_mv, py)
-        cdef int index_lower_x = to_cell_index(index_x, self._last_index_x)
-        cdef int index_lower_y = to_cell_index(index_y, self._last_index_y)
-        cdef bint outside_domain_x = index_x == -1 or (index_x == self._last_index_x and px != self._x_mv[self._last_index_x])
-        cdef bint outside_domain_y = index_y == -1 or (index_y == self._last_index_y and py != self._y_mv[self._last_index_y])
+        cdef:
+            const double *x_ptr = &self._x_mv[0]
+            const double *y_ptr = &self._y_mv[0]
+            int last_x = self._last_index_x
+            int last_y = self._last_index_y
+            int index_x = _find_index_ptr(x_ptr, last_x, px)
+            int index_y = _find_index_ptr(y_ptr, last_y, py)
 
-        if outside_domain_x or outside_domain_y:
+        if (index_x == -1 or (index_x == last_x and px != x_ptr[last_x]) or
+            index_y == -1 or (index_y == last_y and py != y_ptr[last_y])):
             return self._extrapolator.evaluate(px, py, index_x, index_y)
-        return self._interpolator.evaluate(px, py, index_lower_x, index_lower_y)
+
+        if index_x == last_x:
+            index_x = last_x - 1
+        if index_y == last_y:
+            index_y = last_y - 1
+        return self._interpolator.evaluate(px, py, index_x, index_y)
 
     @property
     def domain(self):
@@ -360,12 +384,11 @@ cdef class _Interpolator2DLinear(_Interpolator2D):
     @cython.wraparound(False)
     @cython.initializedcheck(False)
     cdef double evaluate(self, double px, double py, int index_x, int index_y) except? -1e999:
-        return linear2d(
-            self._x[index_x], self._x[index_x + 1],
-            self._y[index_y], self._y[index_y + 1],
-            self._f[index_x:index_x + 2, index_y:index_y + 2],
-            px, py
-        )
+        cdef double x0 = self._x[index_x]
+        cdef double x1 = self._x[index_x + 1]
+        cdef double k0 = linear1d(x0, x1, self._f[index_x, index_y], self._f[index_x + 1, index_y], px)
+        cdef double k1 = linear1d(x0, x1, self._f[index_x, index_y + 1], self._f[index_x + 1, index_y + 1], px)
+        return linear1d(self._y[index_y], self._y[index_y + 1], k0, k1, py)
 
     @cython.cdivision(True)
     @cython.boundscheck(False)
@@ -493,17 +516,31 @@ cdef class _Interpolator2DCubic(_Interpolator2D):
     @cython.initializedcheck(False)
     cdef double evaluate(self, double px, double py, int index_x, int index_y) except? -1e999:
 
-        cdef double nx, ny
-        cdef double[4][4] a
+        cdef:
+            const double *x_ptr = &self._x[0]
+            const double *y_ptr = &self._y[0]
+            double nx, ny, x2, x3, y2, y3
+            double[4][4] a
+            const double *ap
 
         # normalise x and y to a unit cell
-        nx = (px - self._x[index_x]) / (self._x[index_x + 1] - self._x[index_x])
-        ny = (py - self._y[index_y]) / (self._y[index_y + 1] - self._y[index_y])
+        nx = (px - x_ptr[index_x]) / (x_ptr[index_x + 1] - x_ptr[index_x])
+        ny = (py - y_ptr[index_y]) / (y_ptr[index_y + 1] - y_ptr[index_y])
 
         # calculate the coefficients (and gradients at each spline point) if they dont exist
-        self._calc_coefficients(index_x, index_y, a)
+        if not self._calculated[index_x, index_y]:
+            self._calc_coefficients(index_x, index_y, a)
 
-        return evaluate_cubic_2d(a, nx, ny)
+        ap = &self._a[index_x, index_y, 0, 0]
+        x2 = nx * nx
+        x3 = x2 * nx
+        y2 = ny * ny
+        y3 = y2 * ny
+
+        return (  ap[0]       + ap[1]*ny       + ap[2]*y2       + ap[3]*y3
+                + ap[4]*nx    + ap[5]*nx*ny    + ap[6]*nx*y2    + ap[7]*nx*y3
+                + ap[8]*x2    + ap[9]*x2*ny    + ap[10]*x2*y2   + ap[11]*x2*y3
+                + ap[12]*x3   + ap[13]*x3*ny   + ap[14]*x3*y2   + ap[15]*x3*y3)
 
     @cython.boundscheck(False)
     @cython.wraparound(False)

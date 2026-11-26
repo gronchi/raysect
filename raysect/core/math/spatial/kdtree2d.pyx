@@ -501,12 +501,28 @@ cdef class KDTree2DCore:
         :return: True if the point lies inside an item, false otherwise.
         """
 
+        cdef:
+            double px = point.x
+            double py = point.y
+            BoundingBox2D bounds = self.bounds
+            kdnode *nodes = self._nodes
+            int32_t id = ROOT_NODE
+            int32_t node_type
+
         # exit early if point is not inside bounds of the kd-Tree
-        if not self.bounds.contains(point):
+        if px < bounds.lower.x or px > bounds.upper.x or py < bounds.lower.y or py > bounds.upper.y:
             return False
 
-        # start search
-        return self._is_contained_node(ROOT_NODE, point)
+        # iterative branch search
+        node_type = nodes[id].type
+        while node_type != LEAF:
+            if (px if node_type == X_AXIS else py) < nodes[id].split:
+                id += 1
+            else:
+                id = nodes[id].count
+            node_type = nodes[id].type
+
+        return self._is_contained_leaf(id, point)
 
     cdef bint _is_contained_node(self, int32_t id, Point2D point):
         """
@@ -517,10 +533,20 @@ cdef class KDTree2DCore:
         :return: True if the point lies inside an item, false otherwise.
         """
 
-        if self._nodes[id].type == LEAF:
-            return self._is_contained_leaf(id, point)
-        else:
-            return self._is_contained_branch(id, point)
+        cdef:
+            double px = point.x
+            double py = point.y
+            kdnode *nodes = self._nodes
+            int32_t node_type = nodes[id].type
+
+        while node_type != LEAF:
+            if (px if node_type == X_AXIS else py) < nodes[id].split:
+                id += 1
+            else:
+                id = nodes[id].count
+            node_type = nodes[id].type
+
+        return self._is_contained_leaf(id, point)
 
     cdef bint _is_contained_branch(self, int32_t id, Point2D point):
         """
@@ -531,25 +557,10 @@ cdef class KDTree2DCore:
         :return: True if the point lies inside an item, false otherwise.
         """
 
-        cdef:
-            int32_t axis
-            double split
-            int32_t lower_id, upper_id
-
-        # unpack branch kdnode
-        # notes:
-        #  * the branch type enumeration is the same as axis index
-        #  * the lower_id is always the next node in the array
-        #  * the upper_id is stored in the count attribute
-        axis = self._nodes[id].type
-        split = self._nodes[id].split
-        lower_id = id + 1
-        upper_id = self._nodes[id].count
-
-        if point.get_index(axis) < split:
-            return self._is_contained_node(lower_id, point)
+        if (point.x if self._nodes[id].type == X_AXIS else point.y) < self._nodes[id].split:
+            return self._is_contained_node(id + 1, point)
         else:
-            return self._is_contained_node(upper_id, point)
+            return self._is_contained_node(self._nodes[id].count, point)
 
     cdef bint _is_contained_leaf(self, int32_t id, Point2D point):
         """
@@ -590,12 +601,28 @@ cdef class KDTree2DCore:
         :return: A list of ids (indices) of the items containing the point
         """
 
+        cdef:
+            double px = point.x
+            double py = point.y
+            BoundingBox2D bounds = self.bounds
+            kdnode *nodes = self._nodes
+            int32_t id = ROOT_NODE
+            int32_t node_type
+
         # exit early if point is not inside bounds of the kd-Tree
-        if not self.bounds.contains(point):
+        if px < bounds.lower.x or px > bounds.upper.x or py < bounds.lower.y or py > bounds.upper.y:
             return []
 
-        # start search
-        return self._items_containing_node(ROOT_NODE, point)
+        # iterative branch search
+        node_type = nodes[id].type
+        while node_type != LEAF:
+            if (px if node_type == X_AXIS else py) < nodes[id].split:
+                id += 1
+            else:
+                id = nodes[id].count
+            node_type = nodes[id].type
+
+        return self._items_containing_leaf(id, point)
 
     cdef list _items_containing_node(self, int32_t id, Point2D point):
         """
@@ -606,10 +633,20 @@ cdef class KDTree2DCore:
         :return: List of items containing the point.
         """
 
-        if self._nodes[id].type == LEAF:
-            return self._items_containing_leaf(id, point)
-        else:
-            return self._items_containing_branch(id, point)
+        cdef:
+            double px = point.x
+            double py = point.y
+            kdnode *nodes = self._nodes
+            int32_t node_type = nodes[id].type
+
+        while node_type != LEAF:
+            if (px if node_type == X_AXIS else py) < nodes[id].split:
+                id += 1
+            else:
+                id = nodes[id].count
+            node_type = nodes[id].type
+
+        return self._items_containing_leaf(id, point)
 
     cdef list _items_containing_branch(self, int32_t id, Point2D point):
         """
@@ -620,25 +657,10 @@ cdef class KDTree2DCore:
         :return: List of items containing the point.
         """
 
-        cdef:
-            int32_t axis
-            double split
-            int32_t lower_id, upper_id
-
-        # unpack branch kdnode
-        # notes:
-        #  * the branch type enumeration is the same as axis index
-        #  * the lower_id is always the next node in the array
-        #  * the upper_id is stored in the count attribute
-        axis = self._nodes[id].type
-        split = self._nodes[id].split
-        lower_id = id + 1
-        upper_id = self._nodes[id].count
-
-        if point.get_index(axis) < split:
-            return self._items_containing_node(lower_id, point)
+        if (point.x if self._nodes[id].type == X_AXIS else point.y) < self._nodes[id].split:
+            return self._items_containing_node(id + 1, point)
         else:
-            return self._items_containing_node(upper_id, point)
+            return self._items_containing_node(self._nodes[id].count, point)
 
     cdef list _items_containing_leaf(self, int32_t id, Point2D point):
         """

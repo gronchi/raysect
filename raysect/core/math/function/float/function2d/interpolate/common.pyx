@@ -31,7 +31,7 @@
 
 import numpy as np
 cimport numpy as np
-from raysect.core.math.spatial.kdtree2d cimport Item2D
+from raysect.core.math.spatial.kdtree2d cimport Item2D, kdnode
 from raysect.core.boundingbox cimport BoundingBox2D, new_boundingbox2d
 from raysect.core.math.point cimport Point2D, new_point2d
 from raysect.core.math.cython cimport barycentric_inside_triangle, barycentric_coords
@@ -48,6 +48,24 @@ cdef enum:
 
     X = 0
     Y = 1
+
+
+@cython.cdivision(True)
+cdef inline void _barycentric_coords_inline(
+    double v1x, double v1y, double v2x, double v2y,
+    double v3x, double v3y, double px, double py,
+    double *alpha, double *beta, double *gamma
+) noexcept nogil:
+    cdef double x1 = v1x - v3x
+    cdef double x2 = v3x - v2x
+    cdef double x3 = px - v3x
+    cdef double y1 = v1y - v3y
+    cdef double y2 = v2y - v3y
+    cdef double y3 = py - v3y
+    cdef double norm = 1.0 / (x1 * y2 + y1 * x2)
+    alpha[0] = norm * (x2 * y3 + y2 * x3)
+    beta[0] = norm * (x1 * y3 - y1 * x3)
+    gamma[0] = 1.0 - alpha[0] - beta[0]
 
 
 cdef class MeshKDTree2D(KDTree2DCore):
@@ -177,29 +195,32 @@ cdef class MeshKDTree2D(KDTree2DCore):
     cdef bint _is_contained_leaf(self, np.int32_t id, Point2D point):
 
         cdef:
-            np.int32_t index, triangle, i1, i2, i3
+            np.int32_t index, count, triangle, i1, i2, i3
             double alpha, beta, gamma
+            double px = point.x
+            double py = point.y
+            const double *verts = &self._vertices_mv[0, 0]
+            const np.int32_t *tris = &self._triangles_mv[0, 0]
+            np.int32_t *items = self._nodes[id].items
 
-        # identify the first triangle that contains the point, if any
-        for index in range(self._nodes[id].count):
+        count = self._nodes[id].count
+        for index in range(count):
 
-            # obtain vertex indices
-            triangle = self._nodes[id].items[index]
-            i1 = self._triangles_mv[triangle, V1]
-            i2 = self._triangles_mv[triangle, V2]
-            i3 = self._triangles_mv[triangle, V3]
+            triangle = items[index]
+            i1 = tris[triangle * 3]
+            i2 = tris[triangle * 3 + 1]
+            i3 = tris[triangle * 3 + 2]
 
-            barycentric_coords(self._vertices_mv[i1, X], self._vertices_mv[i1, Y],
-                               self._vertices_mv[i2, X], self._vertices_mv[i2, Y],
-                               self._vertices_mv[i3, X], self._vertices_mv[i3, Y],
-                               point.x, point.y, &alpha, &beta, &gamma)
+            _barycentric_coords_inline(
+                verts[i1 * 2], verts[i1 * 2 + 1],
+                verts[i2 * 2], verts[i2 * 2 + 1],
+                verts[i3 * 2], verts[i3 * 2 + 1],
+                px, py, &alpha, &beta, &gamma
+            )
 
-            if barycentric_inside_triangle(alpha, beta, gamma):
+            if alpha >= 0.0 and beta >= 0.0 and gamma >= 0.0:
 
-                # store id of triangle hit
                 self.triangle_id = triangle
-
-                # store vertex indices and barycentric coords
                 self.i1 = i1
                 self.i2 = i2
                 self.i3 = i3
@@ -211,6 +232,9 @@ cdef class MeshKDTree2D(KDTree2DCore):
 
         return False
 
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    @cython.initializedcheck(False)
     cpdef bint is_contained(self, Point2D point):
         """
         Traverses the kd-Tree to identify if the point is contained by an item.
@@ -218,17 +242,93 @@ cdef class MeshKDTree2D(KDTree2DCore):
         :return: True if the point lies inside an item, false otherwise.
         """
 
-        cdef bint result
+        cdef:
+            double px = point.x
+            double py = point.y
+            BoundingBox2D bounds
+            kdnode *nodes
+            np.int32_t id, node_type, index, count, triangle, i1, i2, i3
+            np.int32_t *items
+            const double *verts
+            const np.int32_t *tris
+            double alpha, beta, gamma
 
-        if self._cache_available and point.x == self._cached_x and point.y == self._cached_y:
+        if self._cache_available and px == self._cached_x and py == self._cached_y:
             return self._cached_result
 
-        result = self._is_contained(point)
+        bounds = self.bounds
+        if px < bounds.lower.x or px > bounds.upper.x or py < bounds.lower.y or py > bounds.upper.y:
+            self._cache_available = True
+            self._cached_x = px
+            self._cached_y = py
+            self._cached_result = False
+            return False
 
-        # add cache
+        verts = &self._vertices_mv[0, 0]
+
+        # Coherent last-triangle fast-path: if the previous query hit a triangle,
+        # test whether the new point is strictly inside the same triangle first.
+        if self._cache_available and self._cached_result:
+            i1 = self.i1
+            i2 = self.i2
+            i3 = self.i3
+            _barycentric_coords_inline(
+                verts[i1 * 2], verts[i1 * 2 + 1],
+                verts[i2 * 2], verts[i2 * 2 + 1],
+                verts[i3 * 2], verts[i3 * 2 + 1],
+                px, py, &alpha, &beta, &gamma
+            )
+            if alpha > 1e-12 and beta > 1e-12 and gamma > 1e-12:
+                self.alpha = alpha
+                self.beta = beta
+                self.gamma = gamma
+                self._cached_x = px
+                self._cached_y = py
+                return True
+
+        # Inlined 2D KD-tree branch traversal
+        nodes = self._nodes
+        id = 0
+        node_type = nodes[0].type
+        while node_type != -1:
+            if (px if node_type == 0 else py) < nodes[id].split:
+                id += 1
+            else:
+                id = nodes[id].count
+            node_type = nodes[id].type
+
+        # Inlined leaf triangle containment check
+        count = nodes[id].count
+        if count > 0:
+            items = nodes[id].items
+            tris = &self._triangles_mv[0, 0]
+            for index in range(count):
+                triangle = items[index]
+                i1 = tris[triangle * 3]
+                i2 = tris[triangle * 3 + 1]
+                i3 = tris[triangle * 3 + 2]
+                _barycentric_coords_inline(
+                    verts[i1 * 2], verts[i1 * 2 + 1],
+                    verts[i2 * 2], verts[i2 * 2 + 1],
+                    verts[i3 * 2], verts[i3 * 2 + 1],
+                    px, py, &alpha, &beta, &gamma
+                )
+                if alpha >= 0.0 and beta >= 0.0 and gamma >= 0.0:
+                    self.triangle_id = triangle
+                    self.i1 = i1
+                    self.i2 = i2
+                    self.i3 = i3
+                    self.alpha = alpha
+                    self.beta = beta
+                    self.gamma = gamma
+                    self._cache_available = True
+                    self._cached_x = px
+                    self._cached_y = py
+                    self._cached_result = True
+                    return True
+
         self._cache_available = True
-        self._cached_x = point.x
-        self._cached_y = point.y
-        self._cached_result = result
-
-        return result
+        self._cached_x = px
+        self._cached_y = py
+        self._cached_result = False
+        return False
