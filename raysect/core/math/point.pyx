@@ -357,6 +357,7 @@ cdef class Point3D:
             self.z = value
 
 
+@cython.freelist(1024)
 cdef class Point2D:
     """
     Represents a point in 2D affine space.

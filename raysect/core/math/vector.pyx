@@ -611,6 +611,7 @@ cdef class Vector3D(_Vec3):
 
 
 @cython.freelist(512)
+@cython.freelist(1024)
 cdef class Vector2D:
     """
     Represents a vector in 2D space.

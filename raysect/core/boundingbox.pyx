@@ -415,6 +415,7 @@ cdef class BoundingBox3D:
 
 
 @cython.freelist(256)
+@cython.freelist(512)
 cdef class BoundingBox2D:
     """
     Axis-aligned 2D bounding box.
