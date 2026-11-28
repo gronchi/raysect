@@ -98,6 +98,269 @@ cdef int _edge_compare(const void *p1, const void *p2) nogil:
         return 1
 
 
+cdef inline bint _edge2d_less(const edge *a, const edge *b) noexcept nogil:
+    if a.value != b.value:
+        return a.value < b.value
+    return (not a.is_upper_edge) and b.is_upper_edge
+
+
+cdef inline void _insertion_sort_edges2d(edge *arr, int32_t n) noexcept nogil:
+    cdef int32_t i, j
+    cdef edge key
+    for i in range(1, n):
+        key = arr[i]
+        j = i - 1
+        while j >= 0 and _edge2d_less(&key, &arr[j]):
+            arr[j + 1] = arr[j]
+            j -= 1
+        arr[j + 1] = key
+
+
+cdef void _heapsort_edges2d(edge *arr, int32_t n) noexcept nogil:
+    cdef int32_t start, end, root, child
+    cdef edge tmp
+    start = (n - 2) >> 1
+    while start >= 0:
+        root = start
+        while (root << 1) + 1 < n:
+            child = (root << 1) + 1
+            if child + 1 < n and _edge2d_less(&arr[child], &arr[child + 1]):
+                child += 1
+            if _edge2d_less(&arr[root], &arr[child]):
+                tmp = arr[root]; arr[root] = arr[child]; arr[child] = tmp
+                root = child
+            else:
+                break
+        start -= 1
+
+    end = n - 1
+    while end > 0:
+        tmp = arr[end]; arr[end] = arr[0]; arr[0] = tmp
+        root = 0
+        while (root << 1) + 1 < end:
+            child = (root << 1) + 1
+            if child + 1 < end and _edge2d_less(&arr[child], &arr[child + 1]):
+                child += 1
+            if _edge2d_less(&arr[root], &arr[child]):
+                tmp = arr[root]; arr[root] = arr[child]; arr[child] = tmp
+                root = child
+            else:
+                break
+        end -= 1
+
+
+cdef void _introsort_edges2d(edge *arr, int32_t n, int32_t depth_limit) noexcept nogil:
+    cdef int32_t i, j, mid
+    cdef edge pivot, tmp
+    while n > 24:
+        if depth_limit == 0:
+            _heapsort_edges2d(arr, n)
+            return
+        depth_limit -= 1
+        mid = n >> 1
+        if _edge2d_less(&arr[mid], &arr[0]):
+            tmp = arr[0]; arr[0] = arr[mid]; arr[mid] = tmp
+        if _edge2d_less(&arr[n - 1], &arr[0]):
+            tmp = arr[0]; arr[0] = arr[n - 1]; arr[n - 1] = tmp
+        if _edge2d_less(&arr[n - 1], &arr[mid]):
+            tmp = arr[mid]; arr[mid] = arr[n - 1]; arr[n - 1] = tmp
+        pivot = arr[mid]
+        i = -1
+        j = n
+        while True:
+            i += 1
+            while _edge2d_less(&arr[i], &pivot):
+                i += 1
+            j -= 1
+            while _edge2d_less(&pivot, &arr[j]):
+                j -= 1
+            if i >= j:
+                break
+            tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp
+        if j + 1 < n - (j + 1):
+            _introsort_edges2d(arr, j + 1, depth_limit)
+            arr += j + 1
+            n -= j + 1
+        else:
+            _introsort_edges2d(arr + j + 1, n - (j + 1), depth_limit)
+            n = j + 1
+    if n > 1:
+        _insertion_sort_edges2d(arr, n)
+
+
+cdef inline void _sort_edges2d(edge *arr, int32_t n) noexcept nogil:
+    cdef int32_t depth_limit = 0, tmp = n
+    while tmp > 1:
+        tmp >>= 1
+        depth_limit += 1
+    _introsort_edges2d(arr, n, depth_limit * 2)
+
+
+@cython.cdivision(True)
+cdef int32_t _build_kdtree2d_c(
+    KDTree2DCore tree,
+    const double *item_boxes,
+    const int32_t *item_ids,
+    int32_t *indices,
+    int32_t count,
+    edge *edges_buf,
+    double lx, double ly,
+    double ux, double uy,
+    int32_t depth,
+) except -1:
+    cdef:
+        int32_t id, upper_id, i, idx, num_edges, lower_count, upper_count
+        int32_t longest_axis, axis_iter, axis, best_axis
+        int32_t lower_len, upper_len, li, ui
+        int32_t *lower_indices = NULL
+        int32_t *upper_indices = NULL
+        double dx, dy, ex, ey
+        double b_lo, b_hi, other_ext, recip_total_sa
+        double split, lower_sa, upper_sa, bonus, cost
+        double best_cost, best_split
+        double hit_cost = tree._hit_cost
+        double empty_bonus = tree._empty_bonus
+        bint is_leaf
+
+    if depth == tree._max_depth or count <= tree._min_items:
+        id = tree._new_node()
+        tree._nodes[id].type = LEAF
+        tree._nodes[id].count = count
+        if count > 0:
+            tree._nodes[id].items = <int32_t *> PyMem_Malloc(sizeof(int32_t) * count)
+            if not tree._nodes[id].items:
+                raise MemoryError()
+            for i in range(count):
+                tree._nodes[id].items[i] = item_ids[indices[i]]
+        return id
+
+    best_cost = count * hit_cost
+    best_split = 0.0
+    best_axis = -1
+    is_leaf = True
+
+    dx = ux - lx
+    dy = uy - ly
+    recip_total_sa = 1.0 / (dx * dy)
+
+    ex = dx if dx > 0.0 else 0.0
+    ey = dy if dy > 0.0 else 0.0
+    longest_axis = 1 if ey > ex else 0
+
+    num_edges = count * 2
+
+    for axis_iter in range(2):
+        axis = (longest_axis + axis_iter) & 1
+        if axis == 0:
+            b_lo = lx; b_hi = ux; other_ext = dy
+        else:
+            b_lo = ly; b_hi = uy; other_ext = dx
+
+        for i in range(count):
+            idx = indices[i] * 4
+            edges_buf[2 * i].is_upper_edge = False
+            edges_buf[2 * i].value = item_boxes[idx + axis]
+            edges_buf[2 * i + 1].is_upper_edge = True
+            edges_buf[2 * i + 1].value = item_boxes[idx + 2 + axis]
+
+        _sort_edges2d(edges_buf, num_edges)
+
+        lower_count = 0
+        upper_count = count
+
+        for i in range(num_edges):
+            if edges_buf[i].is_upper_edge:
+                upper_count -= 1
+
+            split = edges_buf[i].value
+            if b_lo < split < b_hi:
+                lower_sa = (split - b_lo) * other_ext
+                upper_sa = (b_hi - split) * other_ext
+
+                bonus = 1.0 - empty_bonus if (lower_count == 0 or upper_count == 0) else 1.0
+                cost = 1.0 + bonus * (lower_sa * lower_count + upper_sa * upper_count) * recip_total_sa * hit_cost
+
+                if cost < best_cost:
+                    best_cost = cost
+                    best_split = split
+                    best_axis = axis
+                    is_leaf = False
+
+            if not edges_buf[i].is_upper_edge:
+                lower_count += 1
+
+        if not is_leaf:
+            break
+
+    if is_leaf:
+        id = tree._new_node()
+        tree._nodes[id].type = LEAF
+        tree._nodes[id].count = count
+        if count > 0:
+            tree._nodes[id].items = <int32_t *> PyMem_Malloc(sizeof(int32_t) * count)
+            if not tree._nodes[id].items:
+                raise MemoryError()
+            for i in range(count):
+                tree._nodes[id].items[i] = item_ids[indices[i]]
+        return id
+
+    lower_len = 0
+    upper_len = 0
+    for i in range(count):
+        idx = indices[i] * 4
+        if item_boxes[idx + best_axis] < best_split:
+            lower_len += 1
+        if item_boxes[idx + 2 + best_axis] > best_split:
+            upper_len += 1
+
+    if lower_len > 0:
+        lower_indices = <int32_t *> PyMem_Malloc(sizeof(int32_t) * lower_len)
+        if not lower_indices:
+            raise MemoryError()
+    if upper_len > 0:
+        upper_indices = <int32_t *> PyMem_Malloc(sizeof(int32_t) * upper_len)
+        if not upper_indices:
+            if lower_indices != NULL:
+                PyMem_Free(lower_indices)
+            raise MemoryError()
+
+    li = 0
+    ui = 0
+    for i in range(count):
+        idx = indices[i] * 4
+        if item_boxes[idx + best_axis] < best_split:
+            lower_indices[li] = indices[i]
+            li += 1
+        if item_boxes[idx + 2 + best_axis] > best_split:
+            upper_indices[ui] = indices[i]
+            ui += 1
+
+    id = tree._new_node()
+
+    try:
+        if best_axis == 0:
+            _build_kdtree2d_c(tree, item_boxes, item_ids, lower_indices, lower_len, edges_buf, lx, ly, best_split, uy, depth + 1)
+        else:
+            _build_kdtree2d_c(tree, item_boxes, item_ids, lower_indices, lower_len, edges_buf, lx, ly, ux, best_split, depth + 1)
+    finally:
+        if lower_indices != NULL:
+            PyMem_Free(lower_indices)
+
+    try:
+        if best_axis == 0:
+            upper_id = _build_kdtree2d_c(tree, item_boxes, item_ids, upper_indices, upper_len, edges_buf, best_split, ly, ux, uy, depth + 1)
+        else:
+            upper_id = _build_kdtree2d_c(tree, item_boxes, item_ids, upper_indices, upper_len, edges_buf, lx, best_split, ux, uy, depth + 1)
+    finally:
+        if upper_indices != NULL:
+            PyMem_Free(upper_indices)
+
+    tree._nodes[id].count = upper_id
+    tree._nodes[id].type = best_axis
+    tree._nodes[id].split = best_split
+    return id
+
+
 cdef class KDTree2DCore:
     """
     Implements a 2D kd-tree for items with finite extents.
@@ -125,6 +388,12 @@ cdef class KDTree2DCore:
 
         cdef:
             Item2D item
+            int32_t n_items, i
+            double *item_boxes = NULL
+            int32_t *item_ids = NULL
+            int32_t *root_indices = NULL
+            edge *edges_buf = NULL
+            BoundingBox2D box
 
         # sanity check
         if empty_bonus < 0.0 or empty_bonus > 1.0:
@@ -136,19 +405,54 @@ cdef class KDTree2DCore:
         self._min_items = max(1, min_items)
         self._hit_cost = max(1.0, hit_cost)
 
+        n_items = <int32_t> len(items)
+
         # if max depth is set to zero, automatically calculate a reasonable depth
         # tree depth is set to the value suggested in "Physically Based Rendering From Theory to
         # Implementation 2nd Edition", Matt Phar and Greg Humphreys, Morgan Kaufmann 2010, p232
         if self._max_depth == 0:
-            self._max_depth = <int32_t> ceil(8 + 1.3 * log(len(items)))
+            self._max_depth = <int32_t> ceil(8 + 1.3 * log(n_items))
 
         # calculate kd-tree bounds
         self.bounds = BoundingBox2D()
-        for item in items:
-            self.bounds.union(item.box)
+        if n_items == 0:
+            self._new_leaf(items)
+            return
 
-        # start build
-        self._build(items, self.bounds)
+        item_boxes = <double *> PyMem_Malloc(sizeof(double) * n_items * 4)
+        item_ids = <int32_t *> PyMem_Malloc(sizeof(int32_t) * n_items)
+        root_indices = <int32_t *> PyMem_Malloc(sizeof(int32_t) * n_items)
+        edges_buf = <edge *> PyMem_Malloc(sizeof(edge) * n_items * 2)
+        if not item_boxes or not item_ids or not root_indices or not edges_buf:
+            if item_boxes != NULL: PyMem_Free(item_boxes)
+            if item_ids != NULL: PyMem_Free(item_ids)
+            if root_indices != NULL: PyMem_Free(root_indices)
+            if edges_buf != NULL: PyMem_Free(edges_buf)
+            raise MemoryError()
+
+        try:
+            for i in range(n_items):
+                item = <Item2D> items[i]
+                box = item.box
+                self.bounds.union(box)
+                item_ids[i] = item.id
+                root_indices[i] = i
+                item_boxes[i * 4] = box.lower.x
+                item_boxes[i * 4 + 1] = box.lower.y
+                item_boxes[i * 4 + 2] = box.upper.x
+                item_boxes[i * 4 + 3] = box.upper.y
+
+            _build_kdtree2d_c(
+                self, item_boxes, item_ids, root_indices, n_items, edges_buf,
+                self.bounds.lower.x, self.bounds.lower.y,
+                self.bounds.upper.x, self.bounds.upper.y,
+                0
+            )
+        finally:
+            PyMem_Free(item_boxes)
+            PyMem_Free(item_ids)
+            PyMem_Free(root_indices)
+            PyMem_Free(edges_buf)
 
     def __getstate__(self):
         state = io.BytesIO()
@@ -202,13 +506,14 @@ cdef class KDTree2DCore:
         cdef:
             double split, bonus, cost
             bint is_leaf
-            int32_t longest_axis, axis,
+            int32_t longest_axis, axis, axis_iter
             double best_cost, best_split
             int32_t best_axis
             edge *edges = NULL
             int32_t index, num_edges
             int32_t lower_count, upper_count
             double recip_total_sa, lower_sa, upper_sa
+            double dx, dy, b_lo, b_hi, other_ext
             list lower_items, upper_items
             Item2D item
 
@@ -218,17 +523,23 @@ cdef class KDTree2DCore:
         best_axis = -1
         is_leaf = True
 
-        # cache reciprocal of node's surface area
-        recip_total_sa = 1.0 / bounds.surface_area()
+        # cache reciprocal of node's surface area and extents
+        dx = bounds.upper.x - bounds.lower.x
+        dy = bounds.upper.y - bounds.lower.y
+        recip_total_sa = 1.0 / (dx * dy)
 
         # search for a solution along the longest axis first
         # if a split isn't found, then try the other axes
         longest_axis = bounds.largest_axis()
-        for axis in [longest_axis, (longest_axis + 1) % 2]:
+        for axis_iter in range(2):
+            axis = (longest_axis + axis_iter) & 1
+            if axis == 0:
+                b_lo = bounds.lower.x; b_hi = bounds.upper.x; other_ext = dy
+            else:
+                b_lo = bounds.lower.y; b_hi = bounds.upper.y; other_ext = dx
 
             # obtain sorted list of candidate edges along chosen axis
             self._get_edges(items, axis, &num_edges, &edges)
-            # print(edges[num_edges - 1])
 
             # cache item counts in lower and upper volumes for speed
             lower_count = 0
@@ -238,20 +549,17 @@ cdef class KDTree2DCore:
             for index in range(num_edges):
 
                 # update item counts for upper volume
-                # note: this occasionally creates invalid solutions if edges of
-                # boxes are coincident however the invalid solutions cost
-                # more than the valid solutions and will not be selected
                 if edges[index].is_upper_edge:
                     upper_count -= 1
 
                 # a split on the node boundary serves no useful purpose
                 # only consider edges that lie inside the node bounds
                 split = edges[index].value
-                if bounds.lower.get_index(axis) < split < bounds.upper.get_index(axis):
+                if b_lo < split < b_hi:
 
-                    # calculate surface area of split surfaces
-                    lower_sa = self._get_lower_bounds(bounds, split, axis).surface_area()
-                    upper_sa = self._get_upper_bounds(bounds, split, axis).surface_area()
+                    # calculate surface area of split surfaces without allocating BoundingBox2D
+                    lower_sa = (split - b_lo) * other_ext
+                    upper_sa = (b_hi - split) * other_ext
 
                     # is there an empty bonus?
                     bonus = 1.0
@@ -269,9 +577,6 @@ cdef class KDTree2DCore:
                         is_leaf = False
 
                 # update item counts for lower volume
-                # note: this occasionally creates invalid solutions if edges of
-                # boxes are coincident however the invalid solutions cost
-                # more than the valid solutions and will not be selected
                 if not edges[index].is_upper_edge:
                     lower_count += 1
 

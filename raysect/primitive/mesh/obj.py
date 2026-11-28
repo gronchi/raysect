@@ -29,6 +29,7 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+from math import sqrt
 from raysect.core import Normal3D
 from raysect.primitive.mesh import Mesh
 
@@ -62,36 +63,68 @@ class OBJHandler:
         vertices = []
         normals = []
         triangles = []
+        v_append = vertices.append
+        n_append = normals.append
+        t_append = triangles.append
+        use_scaling = scaling != 1.0
 
         with open(filename) as f:
             for line in f:
 
                 # skip comments
-                if line[0] == "#":
+                c0 = line[0]
+                if c0 == "#":
                     continue
 
-                # clean up and tokenise
+                if c0 == "v":
+                    c1 = line[1:2]
+                    if c1 == " ":
+                        _, x, y, z = line.strip().split(" ")
+                        if use_scaling:
+                            v_append([scaling * float(x), scaling * float(y), scaling * float(z)])
+                        else:
+                            v_append([float(x), float(y), float(z)])
+                    elif c1 == "n" and line[2:3] == " ":
+                        _, x, y, z = line.strip().split(" ")
+                        nx = float(x)
+                        ny = float(y)
+                        nz = float(z)
+                        length = sqrt(nx * nx + ny * ny + nz * nz)
+                        if length == 0.0:
+                            raise ZeroDivisionError("A zero length normal can not be normalised as the direction of a zero length normal is undefined.")
+                        inv = 1.0 / length
+                        n_append([nx * inv, ny * inv, nz * inv])
+                    continue
+
+                if c0 == "f" and line[1:2] == " ":
+                    tokens = line.strip().split(" ")
+                    if len(tokens) != 4:
+                        raise ValueError("The .obj importer only support meshes containing 3 sided faces (triangles).")
+
+                    p0 = tokens[1].split("/")
+                    p1 = tokens[2].split("/")
+                    p2 = tokens[3].split("/")
+                    l0 = len(p0)
+                    l1 = len(p1)
+                    l2 = len(p2)
+                    if l0 == 3 and l1 == 3 and l2 == 3:
+                        t_append([int(p0[0]) - 1, int(p1[0]) - 1, int(p2[0]) - 1,
+                                  int(p0[2]) - 1, int(p1[2]) - 1, int(p2[2]) - 1])
+                    elif l0 <= 3 and l1 <= 3 and l2 <= 3:
+                        t_append([int(p0[0]) - 1, int(p1[0]) - 1, int(p2[0]) - 1])
+                    else:
+                        raise ValueError("The .obj contains an invalid face definition.")
+                    continue
+
+                # fallback for any leading-whitespace lines
                 tokens = line.strip().split(" ")
-
-                # parse tokens
                 cmd = tokens[0]
-                tokens = tokens[1:]
-
                 if cmd == "v":
-                    vertex = cls._to_point(tokens, scaling)
-                    vertices.append(vertex)
-
-                elif cmd == "vt":
-                    # texture coordinates not currently supported
-                    continue
-
+                    v_append(cls._to_point(tokens[1:], scaling))
                 elif cmd == "vn":
-                    normal = cls._to_normal(tokens)
-                    normals.append(normal)
-
+                    n_append(cls._to_normal(tokens[1:]))
                 elif cmd == "f":
-                    triangle = cls._to_triangle(tokens)
-                    triangles.append(triangle)
+                    t_append(cls._to_triangle(tokens[1:]))
 
         if normals:
             return Mesh(vertices, triangles, normals, **kwargs)
