@@ -162,6 +162,18 @@ cdef class Discrete2DMesh(Function2D):
 
         return m
 
+    @property
+    def _mesh_kdtree(self):
+        return self._kdtree
+
+    @property
+    def _zero_outside_kdtree(self):
+        return (not self._limit) and (self._default_value <= 0.0)
+
+    @property
+    def _is_piecewise_constant_on_kdtree(self):
+        return True
+
     @cython.boundscheck(False)
     @cython.wraparound(False)
     @cython.initializedcheck(False)
@@ -170,7 +182,7 @@ cdef class Discrete2DMesh(Function2D):
         cdef:
             np.int32_t triangle_id
 
-        if self._kdtree.is_contained(new_point2d(x, y)):
+        if self._kdtree.is_contained_xy(x, y):
             triangle_id = self._kdtree.triangle_id
             return self._triangle_data_mv[triangle_id]
 

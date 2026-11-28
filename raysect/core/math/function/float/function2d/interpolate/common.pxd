@@ -48,5 +48,14 @@ cdef class MeshKDTree2D(KDTree2DCore):
         double _cached_x
         double _cached_y
         bint _cached_result
+        bint _in_empty_leaf
+        double _empty_min_x, _empty_max_x, _empty_min_y, _empty_max_y
+        bint _in_leaf_cache
+        np.int32_t _cached_leaf_id
+        double _leaf_min_x, _leaf_max_x, _leaf_min_y, _leaf_max_y
+        np.int32_t *_neighbors
+        np.int32_t _num_triangles
 
     cdef BoundingBox2D _generate_bounding_box(self, np.int32_t triangle)
+    cdef void _build_neighbors(self) except *
+    cdef bint is_contained_xy(self, double px, double py) noexcept

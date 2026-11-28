@@ -172,7 +172,7 @@ cdef class Interpolator2DMesh(Function2D):
             np.int32_t i1, i2, i3
             double alpha, beta, gamma
 
-        if self._kdtree.is_contained(new_point2d(x, y)):
+        if self._kdtree.is_contained_xy(x, y):
 
             # obtain hit data from kdtree attributes
             i1 = self._kdtree.i1
