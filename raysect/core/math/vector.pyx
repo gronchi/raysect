@@ -610,7 +610,6 @@ cdef class Vector3D(_Vec3):
         return v_vec.mul((1 - t) * a_magnitude + t * b_magnitude)
 
 
-@cython.freelist(512)
 @cython.freelist(1024)
 cdef class Vector2D:
     """

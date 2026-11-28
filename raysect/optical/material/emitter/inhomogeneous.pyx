@@ -152,9 +152,11 @@ cdef class NumericalIntegrator(VolumeIntegrator):
 
         bins = spectrum.bins
         # sample point and sanity check as bounds checking is disabled
+        temp = emission_previous
         emission_previous = material.emission_function(start, ray_direction, emission_previous, world, ray, primitive, world_to_primitive, primitive_to_world)
-        if emission_previous.samples.ndim != 1 or emission_previous.samples.shape[0] != bins:
-            raise ValueError("Spectrum returned by emission function has the wrong number of samples.")
+        if emission_previous is not temp:
+            if emission_previous.samples.ndim != 1 or emission_previous.samples.shape[0] != bins:
+                raise ValueError("Spectrum returned by emission function has the wrong number of samples.")
 
         # numerical integration
         c = 0.5 * step
@@ -176,16 +178,22 @@ cdef class NumericalIntegrator(VolumeIntegrator):
             sample_point.z = sz + t * dz
 
             # sample point and sanity check as bounds checking is disabled
+            temp = emission
             emission = material.emission_function(sample_point, ray_direction, emission, world, ray, primitive, world_to_primitive, primitive_to_world)
-            if emission.samples.ndim != 1 or emission.samples.shape[0] != bins:
-                raise ValueError("Spectrum returned by emission function has the wrong number of samples.")
+            if emission is not temp:
+                if emission.samples.ndim != 1 or emission.samples.shape[0] != bins:
+                    raise ValueError("Spectrum returned by emission function has the wrong number of samples.")
 
             # trapezium rule integration + fused buffer clear in a single pass
             em_ptr = &emission.samples_mv[0]
             em_prev_ptr = &emission_previous.samples_mv[0]
-            for index in range(bins):
-                spec_ptr[index] += c * (em_ptr[index] + em_prev_ptr[index])
-                em_prev_ptr[index] = 0.0
+            if bins == 1:
+                spec_ptr[0] += c * (em_ptr[0] + em_prev_ptr[0])
+                em_prev_ptr[0] = 0.0
+            else:
+                for index in range(bins):
+                    spec_ptr[index] += c * (em_ptr[index] + em_prev_ptr[index])
+                    em_prev_ptr[index] = 0.0
 
             # swap buffers (emission_previous was already cleared in the loop above)
             temp = emission_previous

@@ -202,30 +202,37 @@ cdef class RoughConductor(ContinuousBSDF):
     @cython.cdivision(True)
     cpdef double pdf(self, Vector3D s_incoming, Vector3D s_outgoing, bint back_face):
 
-        cdef Vector3D s_half
+        cdef:
+            double hx, hy, hz, h_len2, inv_len, r2, k, d, dot
 
-        # calculate half vector
-        s_half = new_vector3d(
-            s_incoming.x + s_outgoing.x,
-            s_incoming.y + s_outgoing.y,
-            s_incoming.z + s_outgoing.z
-        )
+        # calculate half vector components
+        hx = s_incoming.x + s_outgoing.x
+        hy = s_incoming.y + s_outgoing.y
+        hz = s_incoming.z + s_outgoing.z
+        h_len2 = hx * hx + hy * hy + hz * hz
 
         # catch ill defined half vector
-        if s_half.get_length() == 0.0:
+        if h_len2 == 0.0:
             # should never produce a none zero BSDF value therefore safe to return zero as pdf
             return 0.0
 
-        s_half = s_half.normalise()
-        return 0.25 * self._d(s_half) * fabs(s_half.z / s_outgoing.dot(s_half))
+        inv_len = 1.0 / sqrt(h_len2)
+        hx *= inv_len
+        hy *= inv_len
+        hz *= inv_len
+
+        r2 = self._roughness * self._roughness
+        k = (hz * hz) * (r2 - 1.0) + 1.0
+        d = r2 / (M_PI * k * k)
+        dot = s_outgoing.x * hx + s_outgoing.y * hy + s_outgoing.z * hz
+        return 0.25 * d * fabs(hz / dot)
 
     @cython.cdivision(True)
     cpdef Vector3D sample(self, Vector3D s_incoming, bint back_face):
 
         cdef:
             double e1, e2
-            double theta, phi, temp
-            Vector3D facet_normal
+            double theta, phi, sin_theta, fx, fy, fz, temp
 
         e1 = uniform()
         e2 = uniform()
@@ -233,29 +240,33 @@ cdef class RoughConductor(ContinuousBSDF):
         theta = atan(self._roughness * sqrt(e1) / sqrt(1 - e1))
         phi = 2 * M_PI * e2
 
-        facet_normal = new_vector3d(
-            cos(phi) * sin(theta),
-            sin(phi) * sin(theta),
-            cos(theta)
-        )
+        sin_theta = sin(theta)
+        fx = cos(phi) * sin_theta
+        fy = sin(phi) * sin_theta
+        fz = cos(theta)
 
-        temp = 2 * s_incoming.dot(facet_normal)
+        temp = 2 * (s_incoming.x * fx + s_incoming.y * fy + s_incoming.z * fz)
         return new_vector3d(
-            temp * facet_normal.x - s_incoming.x,
-            temp * facet_normal.y - s_incoming.y,
-            temp * facet_normal.z - s_incoming.z
+            temp * fx - s_incoming.x,
+            temp * fy - s_incoming.y,
+            temp * fz - s_incoming.z
         )
 
     @cython.cdivision(True)
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    @cython.initializedcheck(False)
     cpdef Spectrum evaluate_shading(self, World world, Ray ray, Vector3D s_incoming, Vector3D s_outgoing,
                                     Point3D w_reflection_origin, Point3D w_transmission_origin, bint back_face,
                                     AffineMatrix3D world_to_surface, AffineMatrix3D surface_to_world,
                                     Intersection intersection):
 
         cdef:
-            Vector3D s_half
             Spectrum spectrum
             Ray reflected
+            double hx, hy, hz, h_len2, inv_len, r2, k, d, g, ci
+            double[::1] n, k_ext
+            int i, bins
 
         # outgoing ray is sampling incident light so s_outgoing = incident
 
@@ -267,20 +278,40 @@ cdef class RoughConductor(ContinuousBSDF):
         if s_incoming.z == 0:
             return ray.new_spectrum()
 
-        # calculate half vector
-        s_half = new_vector3d(
-            s_incoming.x + s_outgoing.x,
-            s_incoming.y + s_outgoing.y,
-            s_incoming.z + s_outgoing.z
-        ).normalise()
+        # calculate half vector components
+        hx = s_incoming.x + s_outgoing.x
+        hy = s_incoming.y + s_outgoing.y
+        hz = s_incoming.z + s_outgoing.z
+        h_len2 = hx * hx + hy * hy + hz * hz
+        if h_len2 == 0.0:
+            raise ZeroDivisionError("A zero length vector can not be normalised as the direction of a zero length vector is undefined.")
+        inv_len = 1.0 / sqrt(h_len2)
+        hx *= inv_len
+        hy *= inv_len
+        hz *= inv_len
 
         # generate and trace ray
         reflected = ray.spawn_daughter(w_reflection_origin, s_outgoing.transform(surface_to_world))
         spectrum = reflected.trace(world)
 
         # evaluate lighting with Cook-Torrance bsdf (optimised)
-        spectrum.mul_scalar(self._d(s_half) * self._g(s_incoming, s_outgoing) / (4 * s_incoming.z))
-        return self._f(spectrum, s_outgoing, s_half)
+        r2 = self._roughness * self._roughness
+        k = (hz * hz) * (r2 - 1.0) + 1.0
+        d = r2 / (M_PI * k * k)
+        g = (
+            (2.0 * s_incoming.z / (s_incoming.z + sqrt(r2 + (1.0 - r2) * (s_incoming.z * s_incoming.z))))
+            * (2.0 * s_outgoing.z / (s_outgoing.z + sqrt(r2 + (1.0 - r2) * (s_outgoing.z * s_outgoing.z))))
+        )
+        spectrum.mul_scalar(d * g / (4 * s_incoming.z))
+
+        bins = spectrum.bins
+        n = self.index.sample_mv(spectrum.min_wavelength, spectrum.max_wavelength, bins)
+        k_ext = self.extinction.sample_mv(spectrum.min_wavelength, spectrum.max_wavelength, bins)
+        ci = hx * s_outgoing.x + hy * s_outgoing.y + hz * s_outgoing.z
+        for i in range(bins):
+            spectrum.samples_mv[i] *= self._fresnel_conductor(ci, n[i], k_ext[i])
+
+        return spectrum
 
     @cython.cdivision(True)
     cdef double _d(self, Vector3D s_half):

@@ -414,7 +414,6 @@ cdef class BoundingBox3D:
         return BoundingSphere3D(centre, radius)
 
 
-@cython.freelist(256)
 @cython.freelist(512)
 cdef class BoundingBox2D:
     """
