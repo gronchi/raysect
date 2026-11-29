@@ -80,9 +80,9 @@ cdef class Discrete2DMesh(Function2D):
     def __init__(self, object vertex_coords not None, object triangles not None, object triangle_data not None, bint limit=True, double default_value=0.0):
 
         # use numpy arrays to store data internally
-        vertex_coords = np.array(vertex_coords, dtype=np.float64)
-        triangles = np.array(triangles, dtype=np.int32)
-        triangle_data = np.array(triangle_data, dtype=np.float64)
+        vertex_coords = np.array(vertex_coords, dtype=np.float64, order='C')
+        triangles = np.array(triangles, dtype=np.int32, order='C')
+        triangle_data = np.array(triangle_data, dtype=np.float64, order='C')
 
         # validate triangle_data
         if triangle_data.ndim != 1 or triangle_data.shape[0] != triangles.shape[0]:

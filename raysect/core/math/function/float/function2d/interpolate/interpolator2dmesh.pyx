@@ -81,9 +81,9 @@ cdef class Interpolator2DMesh(Function2D):
     def __init__(self, object vertex_coords not None, object vertex_data not None, object triangles not None, bint limit=True, double default_value=0.0):
 
         # use numpy arrays to store data internally
-        vertex_data = np.array(vertex_data, dtype=np.float64)
-        vertex_coords = np.array(vertex_coords, dtype=np.float64)
-        triangles = np.array(triangles, dtype=np.int32)
+        vertex_data = np.array(vertex_data, dtype=np.float64, order='C')
+        vertex_coords = np.array(vertex_coords, dtype=np.float64, order='C')
+        triangles = np.array(triangles, dtype=np.int32, order='C')
 
         # validate vertex_data
         if vertex_data.ndim != 1 or vertex_data.shape[0] != vertex_coords.shape[0]:

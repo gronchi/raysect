@@ -70,7 +70,7 @@ cdef class VolumeTransform(Material):
 
     @property
     def transform(self):
-        return
+        return self._transform
 
     @transform.setter
     def transform(self, AffineMatrix3D m not None):

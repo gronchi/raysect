@@ -26,9 +26,33 @@ For more information, see the [documentation pages](http://www.raysect.org/).
 *Caption: a simulation of Newton's classic experiment, white light being dispersed by a glass prism.*
 
 
-Please note, this code is currently under heavy development and subject to change.
+Installation
+------------
 
-Raysect currently only supports Linux. Windows support will come at a later stage.
+Raysect supports **Linux** and **macOS** (including Apple Silicon) on Python >= 3.9,
+using `meson-python`, Cython >= 3.1, and NumPy >= 2.0.
+
+To install this optimized fork branch directly with `pip`:
+
+```bash
+pip install "git+https://github.com/gronchi/raysect.git@feature/raytracing-optimizations"
+```
+
+### Building from Source (Developers)
+
+Clone the repository, check out `feature/raytracing-optimizations`, and install
+in editable or standard mode inside a virtual/conda environment:
+
+```bash
+git clone -b feature/raytracing-optimizations https://github.com/gronchi/raysect.git
+cd raysect
+pip install meson-python setuptools setuptools-scm wheel "numpy>=2" "cython>=3.1" matplotlib
+pip install --no-build-isolation -e .
+```
+
+When using the GPU-accelerated CHERAB backend (`cherab.core.gpu.GPUEngine`),
+see `demos/prism_metal.py` for an example of running Raysect's dispersive prism
+scene on Apple Metal or NVIDIA CUDA.
 
 Please note, for legal reasons we require the copyright to any contributed code to be passed to the Raysect project. Please see CONTRIBUTING.txt in the repository.
 

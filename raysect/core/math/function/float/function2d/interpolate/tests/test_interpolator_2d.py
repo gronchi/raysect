@@ -811,3 +811,29 @@ class TestInterpolators2D(unittest.TestCase):
                                       f'{y_str_long}, {fx_str_long}, {fy_str_long}), too short in : ({x_str_short}, ' \
                                       f'{y_str_short}, {fx_str_short}, {fy_str_short})'
                         self.initialise_tests_on_interpolators(x[i], y[j], f[k], problem_str=problem_str)
+
+
+class TestMesh2DFortranOrder(unittest.TestCase):
+
+    def test_fortran_ordered_vertices_and_triangles(self):
+        from raysect.core import Point2D
+        from raysect.core.math.function.float.function2d.interpolate import (
+            Discrete2DMesh,
+            Interpolator2DMesh,
+        )
+        from raysect.core.math.function.float.function2d.interpolate.common import MeshKDTree2D
+
+        verts_f = np.asfortranarray(np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]], dtype=np.float64))
+        tris_f = np.asfortranarray(np.array([[0, 1, 2], [1, 3, 2]], dtype=np.int32))
+        self.assertTrue(verts_f.flags["F_CONTIGUOUS"])
+        self.assertTrue(tris_f.flags["F_CONTIGUOUS"])
+
+        kdtree = MeshKDTree2D(verts_f, tris_f)
+        self.assertTrue(kdtree.is_contained(Point2D(0.25, 0.25)))
+
+        disc = Discrete2DMesh(verts_f, tris_f, np.array([1.5, 3.5], dtype=np.float64))
+        self.assertAlmostEqual(disc(0.25, 0.25), 1.5)
+        self.assertAlmostEqual(disc(0.75, 0.75), 3.5)
+
+        interp = Interpolator2DMesh(verts_f, np.array([0.0, 1.0, 2.0, 3.0], dtype=np.float64), tris_f)
+        self.assertAlmostEqual(interp(0.25, 0.25), 0.75)

@@ -28,7 +28,7 @@ from raysect.optical.material.emitter import UniformSurfaceEmitter
 from raysect.optical.observer import PinholeCamera, RGBAdaptiveSampler2D, RGBPipeline2D
 from raysect.primitive import Box, Cylinder, Intersect, Sphere, Subtract
 
-from cherab.core.gpu import MetalEngine, is_metal_available, metal_device_info
+from cherab.core.gpu import GPUEngine, gpu_device_info, is_gpu_available
 
 
 def equilateral_prism(width=1.0, height=1.0, parent=None, transform=None, material=None):
@@ -167,10 +167,10 @@ def main():
     camera.spectral_rays = args.spectral_bins if args.spectral_rays is None else args.spectral_rays
     camera.pixel_samples = args.spp
 
-    if not args.cpu and is_metal_available():
-        info = metal_device_info()
-        print(f"Using Apple Metal GPU: {info.get('name', 'Metal')} (raytracing={info.get('supports_raytracing')})")
-        camera.render_engine = MetalEngine(fallback=False, hero_wavelength=not args.no_hero_wavelength)
+    if not args.cpu and is_gpu_available():
+        info = gpu_device_info() or {}
+        print(f"Using GPU ({info.get('backend', 'gpu')}): {info.get('name', 'GPU')} (raytracing={info.get('supports_raytracing')})")
+        camera.render_engine = GPUEngine(fallback=False, hero_wavelength=not args.no_hero_wavelength)
     else:
         print("Using CPU MulticoreEngine")
 
