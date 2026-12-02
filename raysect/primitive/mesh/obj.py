@@ -78,14 +78,14 @@ class OBJHandler:
 
                 if c0 == "v":
                     c1 = line[1:2]
-                    if c1 == " ":
-                        _, x, y, z = line.strip().split(" ")
+                    if c1 == " " or c1 == "\t":
+                        _, x, y, z = line.split()
                         if use_scaling:
                             v_append([scaling * float(x), scaling * float(y), scaling * float(z)])
                         else:
                             v_append([float(x), float(y), float(z)])
-                    elif c1 == "n" and line[2:3] == " ":
-                        _, x, y, z = line.strip().split(" ")
+                    elif c1 == "n" and line[2:3] in (" ", "\t"):
+                        _, x, y, z = line.split()
                         nx = float(x)
                         ny = float(y)
                         nz = float(z)
@@ -96,8 +96,8 @@ class OBJHandler:
                         n_append([nx * inv, ny * inv, nz * inv])
                     continue
 
-                if c0 == "f" and line[1:2] == " ":
-                    tokens = line.strip().split(" ")
+                if c0 == "f" and line[1:2] in (" ", "\t"):
+                    tokens = line.split()
                     if len(tokens) != 4:
                         raise ValueError("The .obj importer only support meshes containing 3 sided faces (triangles).")
 
@@ -117,7 +117,9 @@ class OBJHandler:
                     continue
 
                 # fallback for any leading-whitespace lines
-                tokens = line.strip().split(" ")
+                tokens = line.split()
+                if not tokens:
+                    continue
                 cmd = tokens[0]
                 if cmd == "v":
                     v_append(cls._to_point(tokens[1:], scaling))

@@ -179,11 +179,15 @@ cdef class Parabola(Primitive):
             t0_type = PARABOLA
 
             # does ray also intersect the base?
-            k = -origin.z / direction.z
-            r2 = (origin.x + k * direction.x)**2 + (origin.y + k * direction.y**2)
-            if r2 <= (self._radius * self._radius):
-                t1 = k
-                t1_type = BASE
+            if direction.z != 0.0:
+                k = -origin.z / direction.z
+                r2 = (origin.x + k * direction.x)**2 + (origin.y + k * direction.y)**2
+                if r2 <= (self._radius * self._radius):
+                    t1 = k
+                    t1_type = BASE
+                else:
+                    t1 = t0
+                    t1_type = t0_type
             else:
                 t1 = t0
                 t1_type = t0_type

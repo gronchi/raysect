@@ -241,6 +241,17 @@ cdef int32_t _build_kdtree2d_c(
 
     dx = ux - lx
     dy = uy - ly
+    if dx * dy <= 0.0:
+        id = tree._new_node()
+        tree._nodes[id].type = LEAF
+        tree._nodes[id].count = count
+        if count > 0:
+            tree._nodes[id].items = <int32_t *> PyMem_Malloc(sizeof(int32_t) * count)
+            if not tree._nodes[id].items:
+                raise MemoryError()
+            for i in range(count):
+                tree._nodes[id].items[i] = item_ids[indices[i]]
+        return id
     recip_total_sa = 1.0 / (dx * dy)
 
     ex = dx if dx > 0.0 else 0.0
@@ -335,23 +346,25 @@ cdef int32_t _build_kdtree2d_c(
             upper_indices[ui] = indices[i]
             ui += 1
 
-    id = tree._new_node()
-
     try:
+        id = tree._new_node()
+
         if best_axis == 0:
             _build_kdtree2d_c(tree, item_boxes, item_ids, lower_indices, lower_len, edges_buf, lx, ly, best_split, uy, depth + 1)
         else:
             _build_kdtree2d_c(tree, item_boxes, item_ids, lower_indices, lower_len, edges_buf, lx, ly, ux, best_split, depth + 1)
-    finally:
+
         if lower_indices != NULL:
             PyMem_Free(lower_indices)
+            lower_indices = NULL
 
-    try:
         if best_axis == 0:
             upper_id = _build_kdtree2d_c(tree, item_boxes, item_ids, upper_indices, upper_len, edges_buf, best_split, ly, ux, uy, depth + 1)
         else:
             upper_id = _build_kdtree2d_c(tree, item_boxes, item_ids, upper_indices, upper_len, edges_buf, lx, best_split, ux, uy, depth + 1)
     finally:
+        if lower_indices != NULL:
+            PyMem_Free(lower_indices)
         if upper_indices != NULL:
             PyMem_Free(upper_indices)
 

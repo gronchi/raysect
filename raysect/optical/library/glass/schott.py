@@ -52,29 +52,28 @@ class Schott():
 
     def __init__(self):
 
+        data_path = path.join(path.dirname(__file__), "data/schott_catalog_2000.csv")
         try:
-            data_path = path.join(path.dirname(__file__), "data/schott_catalog_2000.csv")
-            schott_file = open(data_path, "r")
+            with open(data_path, "r") as schott_file:
+                self._schott_glass_data = {}
+                header = schott_file.readline()
+                reader = csv.reader(schott_file, quoting=csv.QUOTE_NONNUMERIC, quotechar='"')
+
+                for row in reader:
+
+                    # extract raw csv data into appropriate variables
+                    glass_name = row[0]
+                    sellmeier = _sellmeier_disp(*row[1:7])
+                    raw_trans_data = row[7:37]
+
+                    # process the transmission data (t^(1/0.025)) and remove any zero elements,
+                    trans_array = list(zip(_wavelengths, raw_trans_data))
+                    trans_data = array([(data[0], data[1]**40) for data in trans_array if data[1]]).T
+                    transmission_25 = _taui25(*trans_data)
+
+                    self._schott_glass_data[glass_name] = _glass_data(glass_name, sellmeier, transmission_25)
         except FileNotFoundError:
             raise ValueError('Schott Glass catalog file could not be found.')
-
-        self._schott_glass_data = {}
-        header = schott_file.readline()
-        reader = csv.reader(schott_file, quoting=csv.QUOTE_NONNUMERIC, quotechar='"')
-
-        for row in reader:
-
-            # extract raw csv data into appropriate variables
-            glass_name = row[0]
-            sellmeier = _sellmeier_disp(*row[1:7])
-            raw_trans_data = row[7:37]
-
-            # process the transmission data (t^(1/0.025)) and remove any zero elements,
-            trans_array = list(zip(_wavelengths, raw_trans_data))
-            trans_data = array([(data[0], data[1]**40) for data in trans_array if data[1]]).T
-            transmission_25 = _taui25(*trans_data)
-
-            self._schott_glass_data[glass_name] = _glass_data(glass_name, sellmeier, transmission_25)
 
     def __call__(self, glass_name):
 

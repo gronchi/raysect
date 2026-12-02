@@ -307,6 +307,9 @@ cdef class Cylinder(Primitive):
                 far_face = f1
                 far_type = SLAB
 
+        elif oz < 0.0 or oz > self._height:
+            return None
+
         # does ray intersect cylinder?
         if near_intersection > far_intersection:
             return None

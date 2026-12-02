@@ -105,8 +105,8 @@ class PLYHandler:
 
                 # skip over comments
                 while True:
-                    line = f.readline().strip()
-                    if line[0] == "comment":
+                    line = f.readline().strip().split()
+                    if not line or line[0] == "comment":
                         continue
                     break
 
@@ -120,7 +120,10 @@ class PLYHandler:
                 line = f.readline().strip().split()
                 assert (line[0] == 'element' and line[1] == 'face')
                 num_triangles = int(line[2])
-                assert f.readline().strip() == 'property list uchar int vertex_indices'
+                assert f.readline().strip() in (
+                    'property list uchar int vertex_indices',
+                    'property list uchar int vertex_index',
+                )
 
                 # go to end of header
                 while True:
@@ -140,7 +143,7 @@ class PLYHandler:
                     line = f.readline().strip().split()
                     if not int(line[0]) == 3:
                         raise ValueError("Raysect meshes can only handle triangles.")
-                    triangles[i, :] = float(line[1])*scaling, float(line[2])*scaling, float(line[3])*scaling
+                    triangles[i, :] = int(line[1]), int(line[2]), int(line[3])
 
             return vertices, triangles
 

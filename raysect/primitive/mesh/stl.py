@@ -76,7 +76,7 @@ class STLHandler:
         elif mode == STL_AUTOMATIC:
             try:
                 vertices, triangles = cls._load_ascii(filename, scaling)
-            except ValueError:
+            except (ValueError, RuntimeError):
                 vertices, triangles = cls._load_binary(filename, scaling)
         else:
             modes = (STL_AUTOMATIC, STL_ASCII, STL_BINARY)

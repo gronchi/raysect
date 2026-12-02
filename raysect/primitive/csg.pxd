@@ -50,6 +50,8 @@ cdef class CSGPrimitive(Primitive):
 
     cdef Intersection _closest_intersection(self, Intersection a, Intersection b)
 
+    cdef bint _in_csg(self, bint inside_a, bint inside_b)
+
     cdef bint _valid_intersection(self, Intersection a, Intersection b, Intersection closest)
 
     cdef Intersection _modify_intersection(self, Intersection closest, Intersection a, Intersection b)

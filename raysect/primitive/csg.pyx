@@ -31,7 +31,7 @@
 
 # TODO: add more advanced material handling
 
-from libc.math cimport INFINITY
+from libc.math cimport INFINITY, fabs, fmax
 
 from raysect.core cimport _NodeBase, ChangeSignal, Material, new_ray, new_intersection, Point3D, AffineMatrix3D, BoundingBox3D
 from raysect.core.math.affinematrix cimport _mat4_is_identity
@@ -191,6 +191,15 @@ cdef class CSGPrimitive(Primitive):
 
         # identify first intersection that satisfies csg operator
         while closest is not None:
+            # Handle coplanar faces where A and B intersect at the exact same distance:
+            # if crossing both simultaneously leaves CSG membership unchanged, skip both.
+            if a is not None and b is not None and a.ray_distance == b.ray_distance:
+                if self._in_csg(a.exiting, b.exiting) == self._in_csg(not a.exiting, not b.exiting):
+                    a = self._primitive_a.next_intersection()
+                    b = self._primitive_b.next_intersection()
+                    closest = self._closest_intersection(a, b)
+                    continue
+
             if self._valid_intersection(a, b, closest):
                 if closest.ray_distance <= ray.max_distance:
 
@@ -240,6 +249,9 @@ cdef class CSGPrimitive(Primitive):
                 return a
             else:
                 return b
+
+    cdef bint _in_csg(self, bint inside_a, bint inside_b):
+        raise NotImplementedError("Warning: CSG operator not implemented")
 
     cdef bint _valid_intersection(self, Intersection a, Intersection b, Intersection closest):
         raise NotImplementedError("Warning: CSG operator not implemented")
@@ -330,6 +342,9 @@ cdef class Union(CSGPrimitive):
                           transform=translate(-2.1, 2.1, 2.5)*rotate(30, -20, 0))
 
     """
+
+    cdef bint _in_csg(self, bint inside_a, bint inside_b):
+        return inside_a or inside_b
 
     cdef bint _valid_intersection(self, Intersection a, Intersection b, Intersection closest):
 
@@ -429,6 +444,9 @@ cdef class Intersect(CSGPrimitive):
 
     cdef bint terminate_early(self, Intersection intersection):
         return intersection is None
+
+    cdef bint _in_csg(self, bint inside_a, bint inside_b):
+        return inside_a and inside_b
 
     cdef bint _valid_intersection(self, Intersection a, Intersection b, Intersection closest):
 
@@ -532,6 +550,9 @@ cdef class Subtract(CSGPrimitive):
 
     cdef bint terminate_early(self, Intersection intersection):
         return intersection is None
+
+    cdef bint _in_csg(self, bint inside_a, bint inside_b):
+        return inside_a and not inside_b
 
     cdef bint _valid_intersection(self, Intersection a, Intersection b, Intersection closest):
 
