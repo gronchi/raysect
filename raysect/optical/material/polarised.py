@@ -340,25 +340,38 @@ class MeasuredMuellerBRDF(Material):
             raise ValueError("Tabulated Mueller BRDF violates Stokes physicality (I >= 0, I^2 >= Q^2+U^2+V^2).")
 
     def check_realizability(self, tol: float = 1e-9) -> bool:
-        """Verify all table entries map the 6 cardinal Stokes states to physical Stokes vectors."""
+        """
+        Verify every 4x4 Mueller table entry is physically realizable via the
+        exact necessary and sufficient Cloude Hermitian coherency matrix PSD
+        criterion (Cloude 1986; Gil & Bernabeu 1985):
+            H(M) = (1/4) sum_{i,j} M_ij (sigma_i kron sigma_j*) >= 0,
+        which guarantees I_out >= 0 and I_out^2 >= Q_out^2 + U_out^2 + V_out^2
+        for ALL physical Stokes inputs on the Poincare sphere (not only the 6
+        cardinal axes).
+        """
         M = self.mueller_table.reshape(-1, 4, 4)
         if np.any(M[:, 0, 0] < -tol):
             return False
-        cardinal = np.array([
-            [1.0, 1.0, 0.0, 0.0],
-            [1.0, -1.0, 0.0, 0.0],
-            [1.0, 0.0, 1.0, 0.0],
-            [1.0, 0.0, -1.0, 0.0],
-            [1.0, 0.0, 0.0, 1.0],
-            [1.0, 0.0, 0.0, -1.0],
-        ], dtype=np.float64)
-        # out: (N_entries, 6, 4)
-        out = np.einsum("nij,kj->nki", M, cardinal)
-        I = out[..., 0]
-        P2 = out[..., 1] ** 2 + out[..., 2] ** 2 + out[..., 3] ** 2
-        if np.any(I < -tol):
-            return False
-        if np.any(P2 > I * I + tol * (1.0 + I * I)):
+
+        # Pauli basis matrices (I, Z, X, Y) matching Stokes (I, Q, U, V)
+        s0 = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.complex128)
+        s1 = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.complex128)
+        s2 = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.complex128)
+        s3 = np.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=np.complex128)
+        pauli = (s0, s1, s2, s3)
+
+        # Precompute 4x4 basis tensors B[i, j] = 0.25 * kron(sigma_i, sigma_j.conj())
+        basis = np.empty((4, 4, 4, 4), dtype=np.complex128)
+        for i in range(4):
+            for j in range(4):
+                basis[i, j] = 0.25 * np.kron(pauli[i], pauli[j].conj())
+
+        # H: (N_entries, 4, 4) Hermitian coherency matrices
+        H = np.einsum("nij,ijkl->nkl", M, basis)
+        H = 0.5 * (H + np.swapaxes(H.conj(), -1, -2))
+        eigvals = np.linalg.eigvalsh(H)
+        scale = np.maximum(1.0, np.max(np.abs(M), axis=(1, 2)))
+        if np.any(eigvals[:, 0] < -tol * scale):
             return False
         return True
 

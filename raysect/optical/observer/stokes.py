@@ -216,10 +216,12 @@ class StokesPowerPipeline2D(Pipeline2D):
         return self.result.power if self.result is not None else None
 
 
-def _sample_0d_ray(observer, tf, min_wl: float, max_wl: float, bins: int, max_depth: int) -> Ray:
+def _sample_0d_ray(observer, tf, min_wl: float, max_wl: float, bins: int, max_depth: int) -> Tuple[Ray, float]:
     cls_name = type(observer).__name__
     if cls_name == "FibreOptic":
-        # Disk origin + cone direction in observer local frame (+Z forward)
+        # Disk origin + uniform cone direction in observer local frame (+Z forward).
+        # Uniform cone sampling requires a cos(theta) projected-area weight matching
+        # Raysect's scalar FibreOptic observer convention.
         rad = float(observer.radius)
         u1, u2 = random.random(), random.random()
         r_d = rad * math.sqrt(u1)
@@ -233,12 +235,16 @@ def _sample_0d_ray(observer, tf, min_wl: float, max_wl: float, bins: int, max_de
         sin_t = math.sqrt(max(0.0, 1.0 - cos_t * cos_t))
         phi_c = 2.0 * math.pi * u4
         dir_l = Vector3D(sin_t * math.cos(phi_c), sin_t * math.sin(phi_c), cos_t)
-        return Ray(orig_l.transform(tf), dir_l.transform(tf).normalise(), min_wl, max_wl, bins, max_depth=max_depth)
+        min_d = min(3, max_depth)
+        return (
+            Ray(orig_l.transform(tf), dir_l.transform(tf).normalise(), min_wl, max_wl, bins, max_depth=max_depth, extinction_min_depth=min_d),
+            cos_t,
+        )
 
     # SightLine (or generic 0D observer looking along local +Z)
     orig_w = Point3D(0.0, 0.0, 0.0).transform(tf)
     dir_w = Vector3D(0.0, 0.0, 1.0).transform(tf).normalise()
-    return Ray(orig_w, dir_w, min_wl, max_wl, bins, max_depth=max_depth)
+    return Ray(orig_w, dir_w, min_wl, max_wl, bins, max_depth=max_depth, extinction_min_depth=min(3, max_depth)), 1.0
 
 
 def observe_stokes_0d(
@@ -279,22 +285,23 @@ def observe_stokes_0d(
     )
 
     for k in range(1, n_samp + 1):
-        ray = _sample_0d_ray(observer, tf, min_wl, max_wl, bins, lim_depth)
+        ray, ray_weight = _sample_0d_ray(observer, tf, min_wl, max_wl, bins, lim_depth)
         if record_bounces:
             s_tot, b_list = trace_stokes(
                 world, ray, ref_axis=ref_w, detector_mueller=detector_mueller,
                 max_depth=lim_depth, record_bounces=True, scalar_mode=scalar_mode,
             )
             for b_idx, bs in enumerate(b_list):
-                bounce_sums[b_idx] += bs.samples
+                bounce_sums[b_idx] += bs.samples * ray_weight
         else:
             s_tot = trace_stokes(
                 world, ray, ref_axis=ref_w, detector_mueller=detector_mueller,
                 max_depth=lim_depth, record_bounces=False, scalar_mode=scalar_mode,
             )
-        delta = s_tot.samples - mean
+        weighted = s_tot.samples * ray_weight
+        delta = weighted - mean
         mean += delta / k
-        m2 += delta * (s_tot.samples - mean)
+        m2 += delta * (weighted - mean)
 
     var = m2 / max(1, n_samp - 1) if n_samp > 1 else np.zeros_like(mean)
     bounces_avg = [bs / n_samp for bs in bounce_sums] if bounce_sums is not None else None
@@ -356,7 +363,7 @@ def observe_stokes_2d(
                 px = image_start_x - (ix + ux) * pixel_step
                 py = image_start_y - (iy + uy) * pixel_step
                 dir_w = Vector3D(px, py, 1.0).transform(tf).normalise()
-                ray = Ray(orig_w, dir_w, min_wl, max_wl, bins, max_depth=lim_depth)
+                ray = Ray(orig_w, dir_w, min_wl, max_wl, bins, max_depth=lim_depth, extinction_min_depth=min(3, lim_depth))
                 if record_bounces:
                     s_tot, b_list = trace_stokes(
                         world, ray, ref_axis=cam_right, detector_mueller=detector_mueller,
