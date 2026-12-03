@@ -2,6 +2,14 @@
 
 This document describes how to use the wavelength-resolved polarized **Stokes–Mueller radiative transport** implemented on the `feature/polarized-stokes-transport` branch of **Raysect**.
 
+> **Installation note (existing environments):** Running `pip install` into an active Python/conda environment overwrites the existing installation in that environment. To keep an existing installation untouched, install into a fresh environment (e.g., `mamba create -n cherab-stokes python=3.11 && mamba activate cherab-stokes`). To overwrite an existing `raysect` / `cherab` / `cherab-solps` installation cleanly when version numbers are unchanged (avoiding `Requirement already satisfied` on dependencies), run:
+> ```bash
+> pip install --upgrade --force-reinstall --no-deps \
+>   "git+https://github.com/gronchi/raysect.git@feature/polarized-stokes-transport" \
+>   "git+https://github.com/gronchi/cherab-core.git@feature/polarized-stokes-transport" \
+>   "git+https://github.com/gronchi/cherab-solps.git@feature/polarized-stokes-transport"
+> ```
+
 ---
 
 ## 1. Conventions & Physics Overview
