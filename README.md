@@ -35,16 +35,16 @@ using `meson-python`, Cython >= 3.1, and NumPy >= 2.0.
 To install this optimized fork branch directly with `pip`:
 
 ```bash
-pip install "git+https://github.com/gronchi/raysect.git@feature/raytracing-optimizations"
+pip install "git+https://github.com/gronchi/raysect.git@feature/polarized-stokes-transport"
 ```
 
 ### Building from Source (Developers)
 
-Clone the repository, check out `feature/raytracing-optimizations`, and install
+Clone the repository, check out `feature/polarized-stokes-transport`, and install
 in editable or standard mode inside a virtual/conda environment:
 
 ```bash
-git clone -b feature/raytracing-optimizations https://github.com/gronchi/raysect.git
+git clone -b feature/polarized-stokes-transport https://github.com/gronchi/raysect.git
 cd raysect
 pip install meson-python setuptools setuptools-scm wheel "numpy>=2" "cython>=3.1" matplotlib
 pip install --no-build-isolation -e .
