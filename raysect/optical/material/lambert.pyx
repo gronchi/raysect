@@ -60,7 +60,7 @@ cdef class Lambert(ContinuousBSDF):
         >>> sphere.material=Lambert(0.25)  # 25% diffuse reflectivity
     """
 
-    cdef SpectralFunction reflectivity
+    cdef public SpectralFunction reflectivity
 
     def __init__(self, SpectralFunction reflectivity=None):
 

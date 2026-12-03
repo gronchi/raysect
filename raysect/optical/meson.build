@@ -4,9 +4,9 @@
 target_path = 'raysect/optical'
 
 # source files
-py_files = ['__init__.py']
-pyx_files = ['colour.pyx', 'loggingray.pyx', 'ray.pyx', 'spectralfunction.pyx', 'spectrum.pyx']
-pxd_files = ['__init__.pxd', 'colour.pxd', 'ray.pxd', 'spectralfunction.pxd', 'spectrum.pxd']
+py_files = ['__init__.py', 'stokes_trace.py']
+pyx_files = ['colour.pyx', 'loggingray.pyx', 'ray.pyx', 'spectralfunction.pyx', 'spectrum.pyx', 'stokes.pyx']
+pxd_files = ['__init__.pxd', 'colour.pxd', 'ray.pxd', 'spectralfunction.pxd', 'spectrum.pxd', 'stokes.pxd']
 data_files = []
 
 # compile cython

@@ -4,7 +4,7 @@
 target_path = 'raysect/optical/observer'
 
 # source files
-py_files = ['__init__.py']
+py_files = ['__init__.py', 'stokes.py']
 pyx_files = ['sampler1d.pyx', 'sampler2d.pyx']
 pxd_files = ['__init__.pxd']
 data_files = []

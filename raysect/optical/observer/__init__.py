@@ -33,3 +33,14 @@ from .imaging import *
 from .nonimaging import *
 from .sampler1d import *
 from .sampler2d import *
+from .stokes import (
+    StokesObservation0D,
+    StokesObservation2D,
+    StokesSpectralPipeline0D,
+    StokesPowerPipeline0D,
+    StokesSpectralPipeline2D,
+    StokesPowerPipeline2D,
+    observe_stokes,
+    observe_stokes_0d,
+    observe_stokes_2d,
+)

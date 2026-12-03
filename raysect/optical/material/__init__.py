@@ -33,6 +33,16 @@ from .absorber import *
 from .lambert import *
 from .dielectric import *
 from .conductor import *
+from .polarised import (
+    AnisotropicRoughConductor,
+    PolarisedMixture,
+    MeasuredMuellerBRDF,
+    ThinFilmConductor,
+    MuellerOpticalElement,
+    LinearPolariser,
+    QuarterWavePlate,
+    MuellerChain,
+)
 from .modifiers import *
 
 

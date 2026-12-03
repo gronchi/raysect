@@ -59,6 +59,8 @@ from raysect.core.boundingbox import *
 from .ray import *
 from .colour import *
 from .spectrum import *
+from .stokes import *
+from .stokes_trace import trace_stokes
 from .spectralfunction import *
 from .scenegraph import *
 from .material import *
